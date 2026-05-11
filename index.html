@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SAC强化学习IES优化调度可视化看板</title>
+  <script src="https://cdn.jsdelivr.net/npm/vue@3.4.21/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      padding: 20px;
+    }
+    .dashboard {
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+    .header {
+      text-align: center;
+      color: white;
+      margin-bottom: 30px;
+    }
+    .header h1 {
+      font-size: 32px;
+      font-weight: 600;
+      margin-bottom: 10px;
+      text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+    }
+    .header p {
+      font-size: 16px;
+      opacity: 0.9;
+    }
+    .stats-row {
+      display: flex;
+      justify-content: center;
+      gap: 60px;
+      margin-bottom: 30px;
+      flex-wrap: nowrap;
+    }
+    .stat-card {
+      background: linear-gradient(135deg, #ffffff 0%, #f8f9fa 100%);
+      border-radius: 20px;
+      padding: 30px 50px;
+      box-shadow: 0 15px 50px rgba(0,0,0,0.2);
+      text-align: center;
+      min-width: 240px;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+    }
+    .stat-label {
+      font-size: 15px;
+      color: #555;
+      margin-bottom: 10px;
+      font-weight: 500;
+    }
+    .stat-value {
+      font-size: 42px;
+      font-weight: 800;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .chart-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 24px;
+      margin-bottom: 24px;
+    }
+    .chart-card {
+      background: white;
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.15);
+    }
+    .chart-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: #333;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 2px solid #f0f0f0;
+    }
+    .chart-container {
+      height: 350px;
+    }
+    .full-width {
+      grid-column: span 2;
+    }
+    @media (max-width: 1024px) {
+      .chart-grid {
+        grid-template-columns: 1fr;
+      }
+      .full-width {
+        grid-column: span 1;
+      }
+    }
+    @media (max-width: 600px) {
+      .stats-row {
+        gap: 20px;
+      }
+      .stat-card {
+        min-width: 140px;
+        padding: 20px 25px;
+      }
+      .stat-value {
+        font-size: 32px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="dashboard" id="app">
+    <div class="header">
+      <h1>SAC强化学习IES优化调度可视化看板</h1>
+      <p>智慧能源系统优化调度平台</p>
+    </div>
+    
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="stat-label">可再生能源消纳率</div>
+        <div class="stat-value">88.5%</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">运行成本降低</div>
+        <div class="stat-value">22%</div>
+      </div>
+    </div>
+
+    <div class="chart-grid">
+      <div class="chart-card">
+        <div class="chart-title">24小时电力负荷调度</div>
+        <div class="chart-container" ref="powerChart"></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">24小时热力负荷调度</div>
+        <div class="chart-container" ref="heatChart"></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">24小时冷负荷调度</div>
+        <div class="chart-container" ref="coolChart"></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">SAC训练损失曲线</div>
+        <div class="chart-container" ref="lossChart"></div>
+      </div>
+      <div class="chart-card full-width">
+        <div class="chart-title">24小时能量流综合调度</div>
+        <div class="chart-container" ref="energyFlowChart"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const { createApp, ref, onMounted } = Vue;
+
+    createApp({
+      setup() {
+        const powerChart = ref(null);
+        const heatChart = ref(null);
+        const coolChart = ref(null);
+        const lossChart = ref(null);
+        const energyFlowChart = ref(null);
+
+        // 24小时时间标签
+        const hours = Array.from({length: 24}, (_, i) => `${i}:00`);
+        
+        // 从combined_energy_stream_solution.csv提取的真实24小时数据（第1天）
+        const realPowerData = {
+          pv: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 51.1031617272, 119.2244970474, 130.816763262, 138.4575241167, 141.2552901632, 80.8683625447, 38.4211506371, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+          wt: [1121.3054476874, 1213.6971437687, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0, 1366.0],
+          grid: [341.9601197086, 222.9607045354, 43.0091413603, 14.1014004993, 26.5661903069, 40.6116612111, 56.787921366, 100.069656467, 144.7962787836, 116.4378788343, 71.1832743766, 83.8182146953, 52.0706238745, 24.9080506355, 84.69793492, 126.308064856, 164.2232205742, 221.7245716864, 280.6366216221, 303.524330183, 325.612350811, 347.5804015458, 374.3863234102, 400.9714514812],
+          chp: [0.09169214, 0.11498103, 0.11761942, 0.13474536, 0.13968396, 0.1410519, 0.13287744, 0.12103665, 0.10482541, 0.10349488, 0.1008848, 0.094827265, 0.094547324, 0.09343314, 0.08441083, 0.07486531, 0.065508746, 0.05616988, 0.0465967, 0.03869834, 0.033297263, 0.028922265, 0.024092268, 0.019677775],
+          load: [1226.3169, 1211.1981, 1189.0524, 1166.9067, 1181.4756, 1196.0446, 1210.6135, 1251.7079, 1292.8021, 1315.2968, 1337.7915, 1360.2862, 1335.8114, 1311.3367, 1308.6468, 1305.9569, 1303.267, 1356.8483, 1410.4295, 1427.842, 1445.2545, 1462.667, 1483.26, 1503.8529]
+        };
+
+        // 热力数据
+        const realHeatData = {
+          demand: [557.7115, 563.1507, 559.5706, 549.1488, 554.6702, 556.105, 568.3496, 581.9859, 596.7112, 592.2346, 590.2723, 587.9035, 571.2893, 560.8221, 559.6716, 557.0459, 554.4261, 575.6874, 595.2342, 609.035, 613.1967, 615.6272, 629.3218, 646.5538],
+          chp: [0.13753821, 0.17247155, 0.17642912, 0.20211804, 0.20952594, 0.21157786, 0.19931616, 0.18155497, 0.15723811, 0.15524232, 0.15132721, 0.1422409, 0.14182098, 0.14014971, 0.12661624, 0.11229797, 0.098263115, 0.084254816, 0.069895044, 0.05804751, 0.049945895, 0.043383397, 0.0361384, 0.029516663],
+          hp: [640.4639421066, 646.2070034713, 655.0467568606, 650.5338249052, 652.899644623, 655.1756181824, 664.148571042, 671.9994038495, 681.5907622736, 682.3966527506, 684.7470294635, 686.2643413786, 684.268244704, 684.1367518469, 688.6458634296, 696.164787946, 704.848165407, 716.7232471125, 731.5551206909, 749.7491273245, 763.0166347816, 775.2042523176, 793.0015391325, 812.0028676261],
+          storage: [-57.86864, -58.429623, -71.015785, -77.069435, -74.00695, -74.914406, -71.69217, -65.930626, -60.80854, -66.10324, -70.41222, -74.29089, -88.9257, -99.285286, -104.97862, -115.16289, -126.50367, -117.10484, -112.378204, -116.79037, -125.91574, -135.69563, -139.82956, -141.63248]
+        };
+
+        // 冷负荷数据
+        const realCoolData = {
+          demand: [162.7682, 160.7615, 157.8221, 154.8828, 156.8165, 158.7502, 160.6839, 166.1384, 171.5928, 174.5785, 177.5642, 180.5499, 177.3014, 174.0528, 173.6958, 173.3388, 172.9818, 180.0936, 187.2054, 189.5165, 191.8277, 194.1388, 196.8721, 199.6054],
+          ec: [87.2274438955, 80.0776978815, 74.7661452109, 70.7099505477, 68.9697213469, 68.2071817761, 67.9410732171, 68.7290301035, 70.0583015511, 70.5954313165, 71.4891993889, 72.5057369134, 72.1357315031, 71.5584269178, 71.5215992614, 71.5839337967, 71.7718356717, 73.4558845525, 75.5605622901, 76.6596702762, 77.7464944245, 78.8082044212, 79.96865752, 81.1464442311],
+          cs: [-106.34057, -87.66086, -75.23434, -66.44304, -59.450615, -55.280254, -52.536568, -49.31224, -47.64572, -46.19093, -45.770184, -45.700706, -47.87445, -49.44702, -49.662884, -50.158314, -51.01586, -48.736233, -47.662872, -48.48311, -49.270344, -49.98435, -50.552685, -51.169476]
+        };
+
+        // 从loss_list.csv提取的训练损失数据（选取部分代表性数据）
+        const realLossData = {
+          days: [24, 45, 66, 87, 108, 129, 150, 171, 192, 213, 234, 255, 276, 297, 318, 339, 360, 381, 402, 423, 444, 465, 486, 507, 528, 549, 570, 591, 612, 633],
+          actor: [1.896, 2.947, 2.250, 2.463, 2.606, 3.307, 4.192, 4.364, 4.335, 4.470, 4.640, 4.410, 4.031, 3.771, 3.713, 2.960, 2.630, 2.340, 2.210, 2.200, 2.170, 2.160, 2.190, 2.100, 2.080, 2.010, 2.080, 2.040, 2.000, 1.994],
+          critic1: [0.427, 15.234, 4.052, 8.880, 4.833, 2.540, 0.678, 1.212, 0.600, 0.510, 0.121, 0.080, 0.112, 0.107, 0.083, 0.110, 0.100, 0.063, 0.091, 0.071, 0.093, 0.083, 0.117, 0.057, 0.055, 0.064, 0.086, 0.053, 0.073, 0.097],
+          critic2: [0.952, 15.775, 4.102, 9.226, 5.163, 3.202, 1.212, 1.560, 0.640, 0.580, 0.113, 0.080, 0.120, 0.107, 0.086, 0.116, 0.100, 0.061, 0.084, 0.071, 0.083, 0.073, 0.115, 0.051, 0.046, 0.051, 0.065, 0.042, 0.064, 0.084],
+          v: [1.355, 1.402, 0.297, 0.264, 0.235, 0.281, 0.075, 0.048, 0.053, 0.033, 0.029, 0.028, 0.020, 0.018, 0.016, 0.020, 0.017, 0.017, 0.018, 0.018, 0.019, 0.016, 0.018, 0.016, 0.017, 0.017, 0.018, 0.018, 0.017, 0.017],
+          alpha: [-0.503, 0.288, 0.604, 0.611, 0.598, 0.582, 0.575, 0.581, 0.591, 0.575, 0.571, 0.577, 0.567, 0.578, 0.589, 0.586, 0.588, 0.596, 0.585, 0.591, 0.589, 0.574, 0.557, 0.556, 0.575, 0.560, 0.556, 0.552, 0.558, 0.559]
+        };
+
+        onMounted(() => {
+          // 电力负荷调度图
+          const powerEchart = echarts.init(powerChart.value);
+          powerEchart.setOption({
+            tooltip: { trigger: 'axis' },
+            legend: { data: ['光伏发电', '风电', '电网购电', 'CHP发电', '电力负荷'] },
+            grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
+            xAxis: { type: 'category', data: hours, axisLabel: { rotate: 30 } },
+            yAxis: { type: 'value' },
+            series: [
+              { name: '光伏发电', type: 'line', data: realPowerData.pv, smooth: true, color: '#FFD700' },
+              { name: '风电', type: 'line', data: realPowerData.wt, smooth: true, color: '#00CED1' },
+              { name: '电网购电', type: 'line', data: realPowerData.grid, smooth: true, color: '#3498DB' },
+              { name: 'CHP发电', type: 'line', data: realPowerData.chp.map(v => v * 100), smooth: true, color: '#2ECC71' },
+              { name: '电力负荷', type: 'line', data: realPowerData.load, smooth: true, color: '#E74C3C', lineStyle: { width: 3 } }
+            ]
+          });
+
+          // 热力负荷调度图
+          const heatEchart = echarts.init(heatChart.value);
+          heatEchart.setOption({
+            tooltip: { trigger: 'axis' },
+            legend: { data: ['热负荷需求', 'CHP供能', '热泵供能', '储热变化'] },
+            grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
+            xAxis: { type: 'category', data: hours, axisLabel: { rotate: 30 } },
+            yAxis: { type: 'value' },
+            series: [
+              { name: '热负荷需求', type: 'line', data: realHeatData.demand, smooth: true, color: '#E74C3C' },
+              { name: 'CHP供能', type: 'line', data: realHeatData.chp.map(v => v * 100), smooth: true, color: '#3498DB' },
+              { name: '热泵供能', type: 'line', data: realHeatData.hp, smooth: true, color: '#2ECC71' },
+              { name: '储热变化', type: 'line', data: realHeatData.storage, smooth: true, color: '#9B59B6' }
+            ]
+          });
+
+          // 冷负荷调度图
+          const coolEchart = echarts.init(coolChart.value);
+          coolEchart.setOption({
+            tooltip: { trigger: 'axis' },
+            legend: { data: ['冷负荷需求', '电制冷', '储冷变化'] },
+            grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
+            xAxis: { type: 'category', data: hours, axisLabel: { rotate: 30 } },
+            yAxis: { type: 'value' },
+            series: [
+              { name: '冷负荷需求', type: 'line', data: realCoolData.demand, smooth: true, color: '#3498DB' },
+              { name: '电制冷', type: 'line', data: realCoolData.ec, smooth: true, color: '#E74C3C' },
+              { name: '储冷变化', type: 'line', data: realCoolData.cs, smooth: true, color: '#2ECC71' }
+            ]
+          });
+
+          // 损失曲线图
+          const lossEchart = echarts.init(lossChart.value);
+          lossEchart.setOption({
+            tooltip: { trigger: 'axis' },
+            legend: { data: ['Actor Loss', 'Critic1 Loss', 'Critic2 Loss', 'V Loss', 'Alpha Loss'] },
+            grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
+            xAxis: { type: 'category', data: realLossData.days.map(d => `Day ${d}`), axisLabel: { rotate: 30 } },
+            yAxis: { type: 'value' },
+            series: [
+              { name: 'Actor Loss', type: 'line', data: realLossData.actor, smooth: true, color: '#E74C3C' },
+              { name: 'Critic1 Loss', type: 'line', data: realLossData.critic1, smooth: true, color: '#3498DB' },
+              { name: 'Critic2 Loss', type: 'line', data: realLossData.critic2, smooth: true, color: '#2ECC71' },
+              { name: 'V Loss', type: 'line', data: realLossData.v, smooth: true, color: '#9B59B6' },
+              { name: 'Alpha Loss', type: 'line', data: realLossData.alpha, smooth: true, color: '#F39C12' }
+            ]
+          });
+
+          // 能量流综合调度图（堆叠面积图）
+          const energyEchart = echarts.init(energyFlowChart.value);
+          energyEchart.setOption({
+            tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
+            legend: { data: ['光伏发电', '风电', '电网购电', 'CHP发电', '电力负荷'] },
+            grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
+            xAxis: { type: 'category', data: hours, axisLabel: { rotate: 30 } },
+            yAxis: { type: 'value' },
+            series: [
+              { name: '光伏发电', type: 'bar', stack: 'total', data: realPowerData.pv, color: '#FFD700' },
+              { name: '风电', type: 'bar', stack: 'total', data: realPowerData.wt, color: '#00CED1' },
+              { name: '电网购电', type: 'bar', stack: 'total', data: realPowerData.grid, color: '#3498DB' },
+              { name: 'CHP发电', type: 'bar', stack: 'total', data: realPowerData.chp.map(v => v * 10), color: '#2ECC71' },
+              { name: '电力负荷', type: 'line', data: realPowerData.load, smooth: true, color: '#E74C3C', lineStyle: { width: 3 } }
+            ]
+          });
+
+          // 响应窗口大小变化
+          window.addEventListener('resize', () => {
+            powerEchart.resize();
+            heatEchart.resize();
+            coolEchart.resize();
+            lossEchart.resize();
+            energyEchart.resize();
+          });
+        });
+
+        return { powerChart, heatChart, coolChart, lossChart, energyFlowChart };
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>
